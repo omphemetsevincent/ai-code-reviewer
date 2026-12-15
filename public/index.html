@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Code Quality & Security Auditor</title>
+  <script src="https://tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+
+  <div class="max-w-5xl mx-auto px-4 py-10">
+    <!-- Header -->
+    <header class="mb-8 border-b border-slate-800 pb-6">
+      <h1 class="text-3xl font-bold text-indigo-400">AI Code Quality & Security Auditor</h1>
+      <p class="text-slate-400 mt-2">Paste your code below to detect syntax bugs, logic flaws, and security vulnerabilities instantly.</p>
+    </header>
+
+    <!-- Main Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      
+      <!-- Left: Code Input -->
+      <div class="flex flex-col">
+        <div class="flex justify-between items-center mb-2">
+          <label for="codeInput" class="text-sm font-semibold text-slate-300">Source Code</label>
+          <button id="loadSampleBtn" class="text-xs text-indigo-400 hover:underline">Load Buggy Sample</button>
+        </div>
+        <textarea 
+          id="codeInput" 
+          rows="16" 
+          class="w-full bg-slate-900 border border-slate-700 rounded-lg p-4 font-mono text-sm text-emerald-300 focus:outline-none focus:border-indigo-500"
+          placeholder="// Paste your JavaScript, Python, Java, or C++ code here..."></textarea>
+        
+        <button 
+          id="analyzeBtn" 
+          class="mt-4 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 px-6 rounded-lg transition flex justify-center items-center gap-2">
+          <span>Run AI Audit</span>
+        </button>
+      </div>
+
+      <!-- Right: Audit Results -->
+      <div class="flex flex-col">
+        <label class="text-sm font-semibold text-slate-300 mb-2">Audit Report</label>
+        <div id="resultsContainer" class="bg-slate-900 border border-slate-800 rounded-lg p-5 h-full min-h-[380px] overflow-y-auto">
+          <p class="text-slate-500 text-sm italic">Submit code on the left to view the analysis report...</p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    const codeInput = document.getElementById('codeInput');
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const resultsContainer = document.getElementById('resultsContainer');
+    const loadSampleBtn = document.getElementById('loadSampleBtn');
+
+    // Load sample broken code for easy portfolio demos
+    loadSampleBtn.addEventListener('click', () => {
+      codeInput.value = `function processPayment(amount, balance) {\n  if (amount = 0) { // Bug: assignment instead of comparison\n    return "Invalid amount";\n  }\n  const query = "SELECT * FROM users WHERE id = " + userId; // SQL Injection risk\n  return balance - amount;\n  console.log("Transaction complete"); // Unreachable code\n}`;
+    });
+
+    analyzeBtn.addEventListener('click', async () => {
+      const code = codeInput.value;
+      if (!code.trim()) {
+        alert('Please paste some code first.');
+        return;
+      }
+
+      // Loading state
+      analyzeBtn.disabled = true;
+      analyzeBtn.innerHTML = `<span class="animate-pulse">Analyzing Code...</span>`;
+      resultsContainer.innerHTML = `<p class="text-indigo-400 text-sm animate-pulse">Scanning AST patterns and logic paths...</p>`;
+
+      try {
+        const response = await fetch('/api/review', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || 'Server error');
+        }
+
+        renderReport(data);
+
+      } catch (err) {
+        resultsContainer.innerHTML = `<div class="p-4 bg-red-950/50 border border-red-800 rounded text-red-300 text-sm">${err.message}</div>`;
+      } finally {
+        analyzeBtn.disabled = false;
+        analyzeBtn.innerHTML = `<span>Run AI Audit</span>`;
+      }
+    });
+
+    function renderReport(report) {
+      let html = `
+        <div class="mb-4 pb-4 border-b border-slate-800">
+          <span class="text-xs uppercase tracking-wider text-slate-400 font-bold">Executive Summary</span>
+          <p class="text-slate-200 text-sm mt-1">${report.summary}</p>
+        </div>
+      `;
+
+      if (!report.hasErrors || report.issues.length === 0) {
+        html += `<div class="p-4 bg-emerald-950/40 border border-emerald-800 rounded-lg text-emerald-300 text-sm">✅ No issues detected. Your code looks clean!</div>`;
+        resultsContainer.innerHTML = html;
+        return;
+      }
+
+      html += `<div class="space-y-4">`;
+      report.issues.forEach(issue => {
+        const badgeColor = issue.severity.toLowerCase() === 'critical' 
+          ? 'bg-red-900/60 text-red-300 border-red-700' 
+          : issue.severity.toLowerCase() === 'warning'
+          ? 'bg-amber-900/60 text-amber-300 border-amber-700'
+          : 'bg-sky-900/60 text-sky-300 border-sky-700';
+
+        html += `
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-4">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-mono text-slate-400">Line ${issue.line}</span>
+              <span class="text-xs px-2 py-0.5 rounded border ${badgeColor} font-semibold">${issue.severity}</span>
+            </div>
+            <p class="text-sm text-slate-200 font-medium mb-2">${issue.problem}</p>
+            <div class="bg-slate-900 p-2.5 rounded border border-slate-800 font-mono text-xs text-emerald-300 overflow-x-auto">
+              💡 Fix: ${escapeHtml(issue.suggestedFix)}
+            </div>
+          </div>
+        `;
+      });
+      html += `</div>`;
+
+      resultsContainer.innerHTML = html;
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>
